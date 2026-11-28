@@ -60,7 +60,11 @@ fun FracturedOrbView(
         (am?.deviceConfigurationInfo?.reqGlEsVersion ?: 0) >= 0x30000
     }
 
-    var shaderFallbackActive by remember { mutableStateOf(!gles3Available) }
+    val tooSlowBefore = remember(context) {
+        context.getSharedPreferences(FracturedOrbRenderer.PREFS, Context.MODE_PRIVATE)
+            .getBoolean(FracturedOrbRenderer.KEY_TOO_SLOW, false)
+    }
+    var shaderFallbackActive by remember { mutableStateOf(!gles3Available || tooSlowBefore) }
     var isLifecycleResumed by remember { mutableStateOf(true) }
     var isScreenInteractive by remember {
         val pm = context.getSystemService(Context.POWER_SERVICE) as? PowerManager
@@ -104,7 +108,7 @@ fun FracturedOrbView(
     renderer.tintR = tintColor.red
     renderer.tintG = tintColor.green
     renderer.tintB = tintColor.blue
-    renderer.resolutionScale = resolutionScale
+    renderer.resolutionScale = resolutionScale.coerceAtLeast(FracturedOrbRenderer.MIN_RESOLUTION_SCALE)
     renderer.maxBlurSize = maxBlurSize
     renderer.marchSteps = marchSteps
     renderer.reducedMotion = reducedMotion

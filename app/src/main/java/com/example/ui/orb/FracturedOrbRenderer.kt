@@ -50,7 +50,7 @@ class FracturedOrbRenderer(
     var tintB: Float = 0.1f
 
     @Volatile
-    var resolutionScale: Float = resolutionScale.coerceIn(0.35f, 1.0f)
+    var resolutionScale: Float = resolutionScale.coerceIn(MIN_RESOLUTION_SCALE, 1.0f)
 
     @Volatile
     var maxBlurSize: Float = maxBlurSize.coerceIn(0f, 20f)
@@ -82,6 +82,7 @@ class FracturedOrbRenderer(
     private var locBufTiltX: Int = -1
     private var locBufTiltY: Int = -1
     private var locBufMarchSteps: Int = -1
+    private var locBufFit: Int = -1
 
     // Image pass uniform locations
     private var locImgResolution: Int = -1
@@ -103,12 +104,24 @@ class FracturedOrbRenderer(
     private var initialized: Boolean = false
     private var failed: Boolean = false
 
+    // ---- Adaptive quality governor (GL thread only, except resetPerf) ----
+    private var quality: Float = 1f
+    private var windowStartNs: Long = 0L
+    private var windowFrames: Int = 0
+    private var warmupUntilNs: Long = 0L
+    private var lowStreak: Int = 0
+
+    @Volatile
+    private var resetPerf: Boolean = true
+
     fun onPauseClock() {
         lastFrameNanos = 0L
+        resetPerf = true
     }
 
     fun onResumeClock() {
         lastFrameNanos = 0L
+        resetPerf = true
     }
 
     override fun onSurfaceCreated(gl: GL10?, config: EGLConfig?) {
@@ -121,7 +134,7 @@ class FracturedOrbRenderer(
             return
         }
 
-        val hwPerf = detectHighEndHardware()
+        val hwPerf = ENABLE_HW_PROFILE && detectHighEndHardware()
         val headerDefines = buildString {
             append("#define HW_PERFORMANCE ").append(if (hwPerf) 1 else 0).append('\n')
             append("#define DARK_MODE 1\n")
@@ -158,9 +171,8 @@ class FracturedOrbRenderer(
 
         viewWidth = width
         viewHeight = height
-        val scaledW = max(64, (width * resolutionScale).roundToInt())
-        val scaledH = max(64, (height * resolutionScale).roundToInt())
-        allocateOffscreenFbo(scaledW, scaledH)
+        resetPerf = true
+        allocateOffscreenFbo(desiredFboWidth(), desiredFboHeight())
     }
 
     override fun onDrawFrame(gl: GL10?) {
@@ -171,6 +183,16 @@ class FracturedOrbRenderer(
         }
 
         val now = System.nanoTime()
+        if (!runQualityGovernor(now)) return
+
+        // Resize the offscreen buffer if the effective scale changed (governor or caller)
+        val wantW = desiredFboWidth()
+        val wantH = desiredFboHeight()
+        if (wantW != fboWidth || wantH != fboHeight) {
+            allocateOffscreenFbo(wantW, wantH)
+            if (failed || fboId == 0) return
+        }
+
         val dt = if (lastFrameNanos != 0L) {
             ((now - lastFrameNanos) / 1_000_000_000f).coerceIn(0f, 0.1f)
         } else {
@@ -199,7 +221,8 @@ class FracturedOrbRenderer(
         if (locBufFrame >= 0) GLES30.glUniform1i(locBufFrame, frameCount)
         if (locBufTiltX >= 0) GLES30.glUniform1f(locBufTiltX, smoothTiltX)
         if (locBufTiltY >= 0) GLES30.glUniform1f(locBufTiltY, smoothTiltY)
-        if (locBufMarchSteps >= 0) GLES30.glUniform1i(locBufMarchSteps, marchSteps)
+        if (locBufMarchSteps >= 0) GLES30.glUniform1i(locBufMarchSteps, effectiveMarchSteps())
+        if (locBufFit >= 0) GLES30.glUniform1f(locBufFit, ORB_FIT)
 
         GLES30.glBindVertexArray(vaoId)
         GLES30.glDrawArrays(GLES30.GL_TRIANGLES, 0, 3)
@@ -222,6 +245,65 @@ class FracturedOrbRenderer(
         GLES30.glBindVertexArray(0)
 
         frameCount++
+    }
+
+    private fun effectiveScale(): Float =
+        (resolutionScale * quality).coerceIn(MIN_RESOLUTION_SCALE, 1.0f)
+
+    private fun desiredFboWidth(): Int = max(64, (viewWidth * effectiveScale()).roundToInt())
+
+    private fun desiredFboHeight(): Int = max(64, (viewHeight * effectiveScale()).roundToInt())
+
+    private fun effectiveMarchSteps(): Int =
+        (marchSteps * quality).roundToInt().coerceAtLeast(MIN_MARCH_STEPS)
+
+    /**
+     * Keeps a heavy shader from starving the phone: when the real frame rate falls well below
+     * the cap, lower the render scale and march steps step by step. If even the minimum quality
+     * can't keep up, give up on the shader and switch to the Canvas orb (remembered across launches).
+     * Returns false when the renderer has just switched to fallback.
+     */
+    private fun runQualityGovernor(now: Long): Boolean {
+        if (resetPerf) {
+            resetPerf = false
+            windowStartNs = now
+            windowFrames = 0
+            warmupUntilNs = now + WARMUP_NS
+            lowStreak = 0
+        }
+        if (now < warmupUntilNs) {
+            windowStartNs = now
+            windowFrames = 0
+            return true
+        }
+        windowFrames++
+        val elapsed = now - windowStartNs
+        if (elapsed < 1_000_000_000L) return true
+
+        val fps = windowFrames * 1_000_000_000f / elapsed
+        val cap = if (reducedMotion) FPS_CAP_REDUCED_MOTION else FPS_CAP
+        windowStartNs = now
+        windowFrames = 0
+
+        if (fps < cap * 0.8f) {
+            if (quality > MIN_QUALITY + 0.01f) {
+                quality = max(MIN_QUALITY, quality * 0.75f)
+                warmupUntilNs = now + 500_000_000L
+                Log.w(TAG, "Low frame rate (%.1f fps); quality -> %.2f (scale %.2f, steps %d)"
+                    .format(fps, quality, effectiveScale(), effectiveMarchSteps()))
+            } else {
+                lowStreak++
+                if (fps < cap * 0.5f && lowStreak >= 3) {
+                    context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+                        .edit().putBoolean(KEY_TOO_SLOW, true).apply()
+                    triggerFallback("Shader too slow on this GPU even at minimum quality (%.1f fps).".format(fps))
+                    return false
+                }
+            }
+        } else {
+            lowStreak = 0
+        }
+        return true
     }
 
     private fun allocateOffscreenFbo(width: Int, height: Int) {
@@ -368,6 +450,7 @@ class FracturedOrbRenderer(
         locBufTiltX = GLES30.glGetUniformLocation(bufferAProgram, "uTiltX")
         locBufTiltY = GLES30.glGetUniformLocation(bufferAProgram, "uTiltY")
         locBufMarchSteps = GLES30.glGetUniformLocation(bufferAProgram, "uMarchSteps")
+        locBufFit = GLES30.glGetUniformLocation(bufferAProgram, "uFit")
 
         locImgResolution = GLES30.glGetUniformLocation(imageProgram, "iResolution")
         locImgChannel0 = GLES30.glGetUniformLocation(imageProgram, "iChannel0")
@@ -484,15 +567,25 @@ class FracturedOrbRenderer(
     companion object {
         private const val TAG = "FracturedOrbRenderer"
         private const val NOISE_SIZE = 256
+        private const val WARMUP_NS = 2_000_000_000L
+        const val PREFS = "fractured_orb"
+        const val KEY_TOO_SLOW = "too_slow"
         private const val ASSET_VERTEX = "shaders/fullscreen.vert"
         private const val ASSET_BUFFER_A = "shaders/bufferA.frag"
         private const val ASSET_IMAGE = "shaders/image.frag"
 
         // ---- Tunables (LITE profile, battery-first). Everything perf-related lives here. ----
-        const val DEFAULT_RESOLUTION_SCALE = 0.5f   // Buffer A renders at this fraction, upscaled in pass 2
-        const val DEFAULT_MAX_BLUR_SIZE = 4.0f      // DoF radius cap (desktop original: 10)
-        const val DEFAULT_MARCH_STEPS = 90          // raymarch step cap (shader clamps to 16..300)
-        const val FPS_CAP = 30                      // normal frame cap
+        const val DEFAULT_RESOLUTION_SCALE = 0.3f   // Buffer A renders at this fraction, upscaled in pass 2
+        const val MIN_RESOLUTION_SCALE = 0.15f      // floor, also used by the adaptive governor
+        const val DEFAULT_MAX_BLUR_SIZE = 3.0f      // DoF radius cap (desktop original: 10)
+        const val DEFAULT_MARCH_STEPS = 64          // raymarch step cap (shader clamps to 16..300)
+        const val MIN_MARCH_STEPS = 28
+        const val MIN_QUALITY = 0.4f                // governor floor (multiplies scale and steps)
+        const val ENABLE_HW_PROFILE = false         // true = high-end devices get 3 dispersion / 4 bounces (heavier)
+        // Zoom-out so the whole orb incl. exploding fragments fits any screen (shorter side based).
+        // Raise to make the orb smaller on screen, lower to make it bigger (1.0 = old size, clipped on phones).
+        const val ORB_FIT = 1.4f
+        const val FPS_CAP = 24                      // normal frame cap
         const val FPS_CAP_REDUCED_MOTION = 15       // used when Reduced Motion is on
         // MAX_DISPERSE / MAX_BOUNCE: see top of assets/shaders/bufferA.frag (LITE 2/3, HW 3/4)
         // ------------------------------------------------------------------------------------

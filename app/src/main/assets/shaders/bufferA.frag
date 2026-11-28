@@ -20,6 +20,7 @@ uniform vec3 iChannelResolution[1];
 uniform float uTiltX;
 uniform float uTiltY;
 uniform int uMarchSteps;
+uniform float uFit;
 
 out vec4 fragColor;
 
@@ -369,7 +370,9 @@ void mainImage(out vec4 outColor, in vec2 fragCoord) {
         envOrientation = sphericalMatrix((vec2(0.7299465240641712, 0.3048128342245989) * 2.0 - 1.0) * 2.0);
     #endif
 
-    vec2 uv = (2.0 * fragCoord - iResolution.xy) / max(iResolution.y, 1.0);
+    // Auto-fit: normalize by the SHORTER screen side (portrait, landscape, tablets), then zoom out by
+    // uFit so the whole orb, including the exploding fragments, stays inside the screen.
+    vec2 uv = (2.0 * fragCoord - iResolution.xy) / max(min(iResolution.x, iResolution.y), 1.0) * uFit;
 
     Hit hit, firstHit;
     vec2 res;
@@ -386,6 +389,13 @@ void mainImage(out vec4 outColor, in vec2 fragCoord) {
     vec3 camOrigin = rotY(uTiltX * 0.36) * rotX(uTiltY * 0.28) * vec3(0.0, 0.0, 9.5);
     mat3 camMat = calcLookAtMatrix(camOrigin, vec3(0.0), vec3(0.0, 1.0, 0.0));
     vec3 camDir = camMat * normalize(vec3(uv * 0.168, 1.0));
+
+    // Cheap early-out: rays that pass farther from the orb than its largest exploded extent
+    // can never hit anything, so skip all marching (exact black, far depth).
+    if (length(cross(camDir, camOrigin)) > 2.6) {
+        outColor = vec4(0.0, 0.0, 0.0, 1.0);
+        return;
+    }
 
     firstHit = march(camOrigin, camDir, invert, maxDist, 0.8);
     firstLen = firstHit.len;
