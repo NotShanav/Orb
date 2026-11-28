@@ -44,6 +44,17 @@ jobs:
           if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
             base64 -d debug.keystore.base64 > debug.keystore
           fi
+          # Fallback: keystores are git-ignored, so a clean clone may have neither file.
+          # Generate a standard Android debug keystore matching signingConfigs.debugConfig.
+          if [ ! -f debug.keystore ]; then
+            keytool -genkeypair -v \
+              -keystore debug.keystore \
+              -storetype PKCS12 \
+              -alias androiddebugkey \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass android -keypass android \
+              -dname "CN=Android Debug,O=Android,C=US"
+          fi
 
       - name: Cache Robolectric runtime artifacts
         uses: actions/cache@v4
