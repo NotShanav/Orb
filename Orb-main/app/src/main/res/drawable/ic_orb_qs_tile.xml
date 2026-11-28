@@ -1,0 +1,23 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <!-- Outer orbital ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M12,3.2A8.8,8.8 0 1,1 3.2,12A8.8,8.8 0 0,1 12,3.2Z"
+        android:strokeWidth="1.8"
+        android:strokeColor="#FFFFFFFF" />
+    <!-- Inner tilted wave ring -->
+    <path
+        android:fillColor="#00000000"
+        android:pathData="M5.5,12C7.2,8.5 10.2,8.5 12,12C13.8,15.5 16.8,15.5 18.5,12"
+        android:strokeWidth="1.6"
+        android:strokeColor="#FFFFFFFF"
+        android:strokeLineCap="round" />
+    <!-- Central core node -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M12,10.2A1.8,1.8 0 1,1 10.2,12A1.8,1.8 0 0,1 12,10.2Z" />
+</vector>

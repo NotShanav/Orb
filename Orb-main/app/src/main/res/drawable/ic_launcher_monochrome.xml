@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- PLACEHOLDER monochrome layer (themed icons). The supplied PNG has an opaque black background, so it
+     cannot be used here without editing it. Replace with a transparent single-color export. -->
+<layer-list xmlns:android="http://schemas.android.com/apk/res/android">
+    <item
+        android:width="60dp"
+        android:height="60dp"
+        android:drawable="@drawable/ic_stat_orb"
+        android:gravity="center" />
+</layer-list>

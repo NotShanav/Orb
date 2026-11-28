@@ -1,0 +1,222 @@
+name: Build APKs & Windows Installer
+
+on:
+  push:
+    branches: [ main, master ]
+    tags: [ 'v*' ]
+  pull_request:
+    branches: [ main, master ]
+  workflow_dispatch:
+    inputs:
+      release_version:
+        description: 'Optional version label (e.g. 1.0.0). Leave empty for run number.'
+        required: false
+        default: ''
+      create_release:
+        description: 'Publish a GitHub Release with APK + Windows Installer'
+        type: boolean
+        required: false
+        default: false
+
+permissions:
+  contents: read
+
+jobs:
+  android-apk:
+    name: Build Android APKs & AAB
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Prepare Gradle wrapper & debug keystore
+        run: |
+          chmod +x gradlew
+          if [ -f debug.keystore.base64 ] && [ ! -f debug.keystore ]; then
+            base64 -d debug.keystore.base64 > debug.keystore
+          fi
+
+      - name: Cache Robolectric runtime artifacts
+        uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: ${{ runner.os }}-robolectric-sdk36
+
+      - name: Run unit tests
+        run: ./gradlew :app:testDebugUnitTest --no-configuration-cache
+
+      - name: Build Debug APK
+        run: ./gradlew :app:assembleDebug
+
+      - name: Prepare Release signing keystore
+        id: release_sign
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          SECRET_STORE_PASSWORD: ${{ secrets.STORE_PASSWORD }}
+          SECRET_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ -n "$RELEASE_KEYSTORE_BASE64" ] && [ -n "$SECRET_STORE_PASSWORD" ] && [ -n "$SECRET_KEY_PASSWORD" ]; then
+            echo "$RELEASE_KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release-upload.jks"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/release-upload.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$SECRET_STORE_PASSWORD" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$SECRET_KEY_PASSWORD" >> "$GITHUB_ENV"
+            echo "Release signing configured from repository secrets."
+          else
+            CI_PASS="ci-offline-orb-${{ github.run_id }}"
+            keytool -genkeypair -v \
+              -keystore "$RUNNER_TEMP/ci-release.jks" \
+              -storetype PKCS12 \
+              -alias upload \
+              -keyalg RSA \
+              -keysize 2048 \
+              -validity 3650 \
+              -storepass "$CI_PASS" \
+              -keypass "$CI_PASS" \
+              -dname "CN=Offline Orb CI, OU=Mobile, O=Offline Orb, L=Unknown, S=Unknown, C=US"
+            echo "KEYSTORE_PATH=$RUNNER_TEMP/ci-release.jks" >> "$GITHUB_ENV"
+            echo "STORE_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
+            echo "KEY_PASSWORD=$CI_PASS" >> "$GITHUB_ENV"
+            echo "Using ephemeral CI signing key (configure RELEASE_KEYSTORE_BASE64, STORE_PASSWORD, KEY_PASSWORD secrets for production releases)."
+          fi
+
+      - name: Build Release APK & AAB
+        run: ./gradlew :app:assembleRelease :app:bundleRelease
+
+      - name: Collect Android artifacts
+        run: |
+          mkdir -p artifacts/android
+          cp app/build/outputs/apk/debug/app-debug.apk artifacts/android/OfflineOrb-debug.apk
+          cp app/build/outputs/apk/release/app-release.apk artifacts/android/OfflineOrb-release.apk
+          cp app/build/outputs/bundle/release/app-release.aab artifacts/android/OfflineOrb-release.aab
+
+      - name: Upload Android build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OfflineOrb-Android-Builds
+          path: artifacts/android/*
+
+  windows-installer:
+    name: Build Windows Installer & Portable Bundle
+    runs-on: windows-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Install build dependencies
+        run: |
+          python -m pip install --upgrade pip
+          python -m pip install pyinstaller -r windows_companion/requirements.txt
+
+      - name: Generate icon & validate handler syntax
+        run: |
+          python windows_companion/packaging/generate_icon.py
+          python -m py_compile windows_companion/offline_orb_handler.py
+
+      - name: Resolve version number
+        id: meta
+        shell: pwsh
+        run: |
+          $ver = "${{ github.event.inputs.release_version }}"
+          if (-not $ver -and "${{ github.ref_type }}" -eq "tag") {
+            $ver = "${{ github.ref_name }}".TrimStart("v")
+          }
+          if (-not $ver -or ($ver -notmatch '^\d+\.\d+\.\d+')) {
+            $ver = "1.0.${{ github.run_number }}"
+          }
+          "version=$ver" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+
+      - name: Build Windows GUI executable (PyInstaller)
+        shell: pwsh
+        run: |
+          pyinstaller --clean --noconfirm `
+            --distpath windows_companion/dist `
+            --workpath windows_companion/build `
+            windows_companion/packaging/offline_orb_handler.spec
+
+      - name: Ensure Inno Setup 6 is installed
+        shell: pwsh
+        run: |
+          $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          if (-not (Test-Path $iscc)) {
+            $iscc = "C:\Program Files\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            choco install innosetup -y --no-progress
+            $iscc = "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+          }
+          if (-not (Test-Path $iscc)) {
+            throw "ISCC.exe not found after installation attempt."
+          }
+          "ISCC_EXE=$iscc" | Out-File -FilePath $env:GITHUB_ENV -Append
+
+      - name: Build Inno Setup installer & portable ZIP
+        shell: pwsh
+        run: |
+          & "$env:ISCC_EXE" "/DMyAppVersion=${{ steps.meta.outputs.version }}" "windows_companion\packaging\OfflineOrbHandler.iss"
+          New-Item -ItemType Directory -Force -Path "artifacts/windows" | Out-Null
+          Copy-Item "windows_companion/installer_output/OfflineOrbHandler-Setup-Windows-x64.exe" "artifacts/windows/"
+          Compress-Archive -Path "windows_companion/dist/OfflineOrbHandler/*" -DestinationPath "artifacts/windows/OfflineOrbHandler-Portable-Windows-x64.zip" -Force
+
+      - name: Upload Windows installer artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: OfflineOrb-Windows-Installer
+          path: artifacts/windows/*
+
+  github-release:
+    name: Publish GitHub Release
+    needs: [android-apk, windows-installer]
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && github.event.inputs.create_release == true)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download Android artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: OfflineOrb-Android-Builds
+          path: release-assets
+
+      - name: Download Windows installer artifacts
+        uses: actions/download-artifact@v4
+        with:
+          name: OfflineOrb-Windows-Installer
+          path: release-assets
+
+      - name: Determine release tag
+        id: tag
+        run: |
+          if [[ "${{ github.ref }}" == refs/tags/* ]]; then
+            echo "tag_name=${GITHUB_REF_NAME}" >> "$GITHUB_OUTPUT"
+          elif [ -n "${{ github.event.inputs.release_version }}" ]; then
+            echo "tag_name=v${{ github.event.inputs.release_version }}" >> "$GITHUB_OUTPUT"
+          else
+            echo "tag_name=v1.0.${{ github.run_number }}" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.tag.outputs.tag_name }}
+          name: Offline Orb ${{ steps.tag.outputs.tag_name }}
+          generate_release_notes: true
+          files: |
+            release-assets/OfflineOrb-debug.apk
+            release-assets/OfflineOrb-release.apk
+            release-assets/OfflineOrb-release.aab
+            release-assets/OfflineOrbHandler-Setup-Windows-x64.exe
+            release-assets/OfflineOrbHandler-Portable-Windows-x64.zip

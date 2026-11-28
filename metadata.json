@@ -1,0 +1,6 @@
+{
+  "name": "Offline Orb",
+  "description": "Per-app network isolation switch with a real-time procedural molten energy orb on pure AMOLED black.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

@@ -1,0 +1,16 @@
+<resources>
+    <string name="app_name">Offline Orb</string>
+    <string name="vpn_channel_name">Offline Orb Isolation Service</string>
+    <string name="vpn_channel_desc">Active app-scoped network isolation traffic sink</string>
+    <string name="vpn_notification_title">App Network Isolation Active</string>
+    <string name="vpn_notification_text">Traffic sink active for selected apps</string>
+    <string name="cd_power_toggle">Toggle network isolation orb</string>
+    <string name="cd_app_selection">Manage isolated applications</string>
+    <string name="cd_settings">Settings</string>
+    <string name="cd_back">Back to orb</string>
+    <string name="notification_suppression_title">Notification Suppression</string>
+    <string name="notification_suppression_desc">Automatically dismisses alerts and notification banners from isolated apps during active focus sessions.</string>
+    <string name="notification_access_granted">Access Granted &amp; Ready</string>
+    <string name="notification_access_needed">System Access Needed</string>
+    <string name="notification_access_action_btn">Open Notification Access Settings</string>
+</resources>

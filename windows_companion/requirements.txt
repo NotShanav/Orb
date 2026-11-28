@@ -1,0 +1,4 @@
+# Optional enhancements (the handler runs out of the box with Python 3 standard library):
+zeroconf>=0.132.2
+pystray>=0.19.5
+pillow>=10.0.0
