@@ -64,6 +64,9 @@ In the modern mobile landscape, focus and digital peace are often disrupted by m
 - **Battery:** The render loop stops on `onPause`, screen-off, and when the orb screen is not visible, so there is no GPU work in the background.
 - **Fallback:** If GLES 3.0 is unavailable or shader compilation fails, the app logs the error and automatically shows the Canvas orb (`ProceduralOrbCanvas.kt`, `ThinkingOrbEngine.kt`).
 
+### 🔵 4c. Orb styles
+Settings → **ORB STYLE** switches between **Fractured Orb** (default) and **Ring Orb** (a core sphere circled by 15 small spheres; single pass, lighter on the GPU). Both share the active tint, tilt, auto-fit, pure-black background, adaptive-quality governor and Canvas fallback. Ring Orb has no floor or background glow, so unlit pixels stay exactly black. Its tunables (`ORB_FIT`, scale, steps) live in `RingOrbRenderer.Companion`.
+
 ### 🎨 4b. Icon notes
 - App icon: adaptive icon with a pure black `#000000` background, halftone-sphere foreground, and legacy mipmaps for API 24-25.
 - Status-bar icon: `drawable-nodpi/ic_stat_orb.png` (96x96, white on transparent; 12-dot ring with a gap at the top plus a center dot) is used by both the VPN and timer/companion notifications.

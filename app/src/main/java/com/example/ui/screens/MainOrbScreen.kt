@@ -53,7 +53,9 @@ import com.example.R
 import com.example.data.AppSettingsRepository
 import com.example.data.OrbPaletteMode
 import com.example.sensor.DeviceTiltSensor
+import com.example.data.OrbRenderStyle
 import com.example.ui.orb.FracturedOrbView
+import com.example.ui.orb.RingOrbView
 import com.example.ui.theme.AmoledBlack
 import com.example.ui.theme.PowerRed
 import com.example.ui.theme.TextMuted
@@ -77,6 +79,7 @@ fun MainOrbScreen(
     val context = LocalContext.current
     val repository = remember { AppSettingsRepository.getInstance(context) }
     val orbGyroEnabled by repository.orbGyroEnabledFlow.collectAsState()
+    val orbRenderStyle by repository.orbRenderStyleFlow.collectAsState()
     val lifecycleOwner = LocalLifecycleOwner.current
 
     // Tilt sensor for subtle gyroscope parallax
@@ -201,14 +204,24 @@ fun MainOrbScreen(
             contentAlignment = Alignment.Center
         ) {
             val isOrbActive = vpnStatus is VpnStatus.Active
-            FracturedOrbView(
-                isActive = isOrbActive,
-                tiltX = if (shouldUseGyro) tiltState.tiltX else 0f,
-                tiltY = if (shouldUseGyro) tiltState.tiltY else 0f,
-                isVisible = isVisible && isActivityResumed,
-                reducedMotion = reducedMotion,
-                modifier = Modifier.fillMaxSize()
-            )
+            when (orbRenderStyle) {
+                OrbRenderStyle.FRACTURED -> FracturedOrbView(
+                    isActive = isOrbActive,
+                    tiltX = if (shouldUseGyro) tiltState.tiltX else 0f,
+                    tiltY = if (shouldUseGyro) tiltState.tiltY else 0f,
+                    isVisible = isVisible && isActivityResumed,
+                    reducedMotion = reducedMotion,
+                    modifier = Modifier.fillMaxSize()
+                )
+                OrbRenderStyle.RING -> RingOrbView(
+                    isActive = isOrbActive,
+                    tiltX = if (shouldUseGyro) tiltState.tiltX else 0f,
+                    tiltY = if (shouldUseGyro) tiltState.tiltY else 0f,
+                    isVisible = isVisible && isActivityResumed,
+                    reducedMotion = reducedMotion,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
         }
 
         // LAYER 2: TOP CONTROLS (Z-Index above canvas to ensure unhindered touch dispatch)

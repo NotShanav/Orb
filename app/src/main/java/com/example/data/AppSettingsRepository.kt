@@ -23,6 +23,11 @@ enum class OrbPaletteMode(val displayName: String, val description: String) {
     COOL("Cool Astral", "Always serene cobalt, orchid lavender, and luminous cyan folds")
 }
 
+enum class OrbRenderStyle(val displayName: String, val description: String) {
+    FRACTURED("Fractured Orb", "Glass orb that cracks apart and re-forms (GPU shader, spectral colors)"),
+    RING("Ring Orb", "A glowing core circled by 15 small spheres (GPU shader, lighter than Fractured)")
+}
+
 class AppSettingsRepository(private val context: Context) {
 
     private val prefs: SharedPreferences =
@@ -48,6 +53,9 @@ class AppSettingsRepository(private val context: Context) {
 
     private val _orbModeFlow = MutableStateFlow(com.example.ui.orb.thinking.OrbMode.WAVE)
     val orbModeFlow: StateFlow<com.example.ui.orb.thinking.OrbMode> = _orbModeFlow.asStateFlow()
+
+    private val _orbRenderStyleFlow = MutableStateFlow(OrbRenderStyle.FRACTURED)
+    val orbRenderStyleFlow: StateFlow<OrbRenderStyle> = _orbRenderStyleFlow.asStateFlow()
 
     private val _orbPaletteModeFlow = MutableStateFlow(OrbPaletteMode.DYNAMIC)
     val orbPaletteModeFlow: StateFlow<OrbPaletteMode> = _orbPaletteModeFlow.asStateFlow()
@@ -111,6 +119,12 @@ class AppSettingsRepository(private val context: Context) {
             com.example.ui.orb.thinking.OrbMode.WAVE
         }
 
+        _orbRenderStyleFlow.value = try {
+            OrbRenderStyle.valueOf(prefs.getString(KEY_ORB_RENDER_STYLE, OrbRenderStyle.FRACTURED.name) ?: OrbRenderStyle.FRACTURED.name)
+        } catch (_: Exception) {
+            OrbRenderStyle.FRACTURED
+        }
+
         val savedPaletteName = prefs.getString(KEY_ORB_PALETTE_MODE, OrbPaletteMode.DYNAMIC.name)
             ?: OrbPaletteMode.DYNAMIC.name
         _orbPaletteModeFlow.value = try {
@@ -169,6 +183,11 @@ class AppSettingsRepository(private val context: Context) {
     fun setOrbMode(mode: com.example.ui.orb.thinking.OrbMode) {
         _orbModeFlow.value = mode
         prefs.edit().putString(KEY_ORB_MODE, mode.name).apply()
+    }
+
+    fun setOrbRenderStyle(style: OrbRenderStyle) {
+        _orbRenderStyleFlow.value = style
+        prefs.edit().putString(KEY_ORB_RENDER_STYLE, style.name).apply()
     }
 
     fun setOrbPaletteMode(mode: OrbPaletteMode) {
@@ -357,6 +376,7 @@ class AppSettingsRepository(private val context: Context) {
         const val KEY_SESSION_EXPIRY_MS = "session_expiry_ms"
         const val KEY_IS_ISOLATION_ACTIVE = "is_isolation_active"
         const val KEY_ORB_MODE = "orb_mode"
+        const val KEY_ORB_RENDER_STYLE = "orb_render_style"
         const val KEY_ORB_PALETTE_MODE = "orb_palette_mode"
         const val KEY_ORB_GLOW_ENABLED = "orb_glow_enabled"
         const val KEY_ORB_GYRO_ENABLED = "orb_gyro_enabled"

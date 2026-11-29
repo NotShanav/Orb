@@ -119,6 +119,7 @@ fun SettingsScreen(
     val isRigidMode by repository.isRigidModeFlow.collectAsState()
     val sessionExpiryEpochMs by repository.sessionExpiryEpochMsFlow.collectAsState()
     val currentPaletteMode by repository.orbPaletteModeFlow.collectAsState()
+    val currentRenderStyle by repository.orbRenderStyleFlow.collectAsState()
     val orbGlowEnabled by repository.orbGlowEnabledFlow.collectAsState()
     val orbGyroEnabled by repository.orbGyroEnabledFlow.collectAsState()
     val remoteControlEnabled by repository.remoteControlEnabledFlow.collectAsState()
@@ -816,6 +817,60 @@ fun SettingsScreen(
                         uncheckedTrackColor = Color(0xFF222226),
                         uncheckedBorderColor = Color.Transparent
                     )
+                )
+            }
+        }
+
+        // ORB STYLE CARD
+        Surface(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 6.dp),
+            shape = RoundedCornerShape(16.dp),
+            color = DarkSurfaceContainer
+        ) {
+            Column(modifier = Modifier.padding(18.dp)) {
+                Text(
+                    text = "ORB STYLE",
+                    color = TextMuted,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.2.sp
+                )
+                Spacer(modifier = Modifier.height(12.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    com.example.data.OrbRenderStyle.values().forEach { style ->
+                        val isSelected = currentRenderStyle == style
+                        Surface(
+                            onClick = { repository.setOrbRenderStyle(style) },
+                            shape = RoundedCornerShape(10.dp),
+                            color = if (isSelected) OrbAmber else Color(0xFF1E1E24),
+                            modifier = Modifier.height(48.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier.padding(horizontal = 14.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = style.displayName,
+                                    color = if (isSelected) Color(0xFF101010) else TextPrimary,
+                                    fontSize = 13.sp,
+                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                )
+                            }
+                        }
+                    }
+                }
+                Spacer(modifier = Modifier.height(10.dp))
+                Text(
+                    text = currentRenderStyle.description,
+                    color = TextSecondary,
+                    fontSize = 12.sp
                 )
             }
         }
